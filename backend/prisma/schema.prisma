@@ -1,0 +1,246 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+generator erd {
+  provider = "prisma-erd-generator"
+  output = "../ER_DIAGRAM.md"
+  theme = "default"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  SUPERVISOR
+  STAFF
+  MUHASEBE
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  PERSONAL
+  EMERGENCY
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum SwapStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum NotificationType {
+  LEAVE_APPROVED
+  LEAVE_REJECTED
+  SWAP_APPROVED
+  SWAP_REJECTED
+  SHIFT_ASSIGNED
+  SHIFT_CANCELLED
+  SYSTEM
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String
+  name          String
+  role          UserRole  @default(STAFF)
+  departmentId  String?
+  avatarUrl     String?   // Profil fotoğrafı URL'i
+  isExtra       Boolean   @default(false) // Ekstracı mı?
+  annualLeaveDays Int     @default(14) // Yıllık izin hakkı (gün)
+  location      String?   // Yerleşim haritasındaki bölge (DEPO, MUTFAK, BAHÇE, vb.)
+  department    Department? @relation(fields: [departmentId], references: [id])
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  skills        UserSkill[]
+  shiftAssignments ShiftAssignment[]
+  leaveRequests LeaveRequest[]
+  swapRequestsSent SwapRequest[] @relation("SwapRequester")
+  swapRequestsReceived SwapRequest[] @relation("SwapTarget")
+  notifications Notification[]
+  performanceSnapshots PerformanceSnapshot[]
+
+  @@index([email])
+  @@index([departmentId])
+}
+
+model Department {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  color       String   @default("#3b82f6")
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users       User[]
+  shifts      Shift[]
+
+  @@index([name])
+}
+
+model Skill {
+  id       String @id @default(uuid())
+  name     String @unique
+  category String?
+  createdAt DateTime @default(now())
+
+  userSkills UserSkill[]
+
+  @@index([name])
+}
+
+model UserSkill {
+  id       String @id @default(uuid())
+  userId   String
+  skillId  String
+  level    Int    @default(1) // 1-5
+
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill    Skill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, skillId])
+  @@index([userId])
+}
+
+model Shift {
+  id          String   @id @default(uuid())
+  date        DateTime
+  startTime   String   // HH:mm format
+  endTime     String   // HH:mm format
+  departmentId String
+  department  Department @relation(fields: [departmentId], references: [id])
+  maxStaff    Int      @default(1)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  assignments ShiftAssignment[]
+  swapRequestsOffered SwapRequest[] @relation("OfferedShift")
+  swapRequestsTarget SwapRequest[] @relation("TargetShift")
+
+  @@index([date])
+  @@index([departmentId])
+}
+
+model ShiftAssignment {
+  id        String   @id @default(uuid())
+  shiftId   String
+  userId    String
+  status    String   @default("ASSIGNED") // ASSIGNED, CONFIRMED, CANCELLED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shift     Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([shiftId, userId])
+  @@index([shiftId])
+  @@index([userId])
+}
+
+model LeaveRequest {
+  id          String      @id @default(uuid())
+  userId      String
+  type        LeaveType
+  startDate   DateTime
+  endDate     DateTime
+  reason      String?
+  status      LeaveStatus @default(PENDING)
+  approvedBy  String?
+  approvedAt  DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([startDate])
+}
+
+model SwapRequest {
+  id            String     @id @default(uuid())
+  requesterId  String
+  targetUserId String
+  targetShiftId String
+  offeredShiftId String
+  reason        String?
+  status        SwapStatus @default(PENDING)
+  approvedBy    String?
+  approvedAt    DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  requester     User       @relation("SwapRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  targetUser    User       @relation("SwapTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  targetShift   Shift      @relation("TargetShift", fields: [targetShiftId], references: [id], onDelete: Cascade)
+  offeredShift  Shift      @relation("OfferedShift", fields: [offeredShiftId], references: [id], onDelete: Cascade)
+
+  @@index([requesterId])
+  @@index([targetUserId])
+  @@index([status])
+}
+
+model Notification {
+  id        String          @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  read      Boolean         @default(false)
+  createdAt DateTime        @default(now())
+
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([read])
+  @@index([createdAt])
+}
+
+model Settings {
+  id        String   @id @default(uuid())
+  key       String
+  value     String
+  userId    String?  // null for global settings
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([key, userId])
+  @@index([userId])
+}
+
+model PerformanceSnapshot {
+  id                String   @id @default(uuid())
+  userId            String
+  date              DateTime
+  attendancePercent Float    @default(0)
+  punctualityPercent Float   @default(0)
+  hoursWorked       Float    @default(0)
+  createdAt         DateTime @default(now())
+
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId])
+  @@index([date])
+}
+
